@@ -5,8 +5,9 @@
 // outer one. Backslash escapes the next character ("\\]" / "\\)" / "\\\\").
 //
 // Attributes are key=value pairs separated by commas; unknown keys are kept
-// in the parsed map but otherwise ignored, so new attributes (bg / size /
-// weight / family / ...) can be wired in later without changing the parser.
+// in the parsed map but otherwise ignored, so new attributes (bg / weight /
+// family / ...) can be wired in later without changing the parser. The
+// recognized ones (color, size) are validated in richtext.
 
 export interface DirectiveSegment {
   directive: true;

@@ -21,6 +21,13 @@ export function hasRichMarkup(text: string): boolean {
   return hasInlineMath(text) || hasMarkdown(text) || hasInlineDirective(text);
 }
 
+// Validated attributes of the enclosing ?[..](k=v) directives. Nested
+// directives override outer ones attribute by attribute.
+export interface RunAttrs {
+  color?: string; // explicit color
+  size?: number; // explicit font size in px, the unit of an element's `size`
+}
+
 interface TextSegment {
   kind: "text";
   text: string;
@@ -30,27 +37,29 @@ interface TextSegment {
   strike: boolean;
   link: boolean;
   href?: string; // target URL when it is a link
-  color?: string; // explicit color from a ?[..](color=..) directive
+  color?: string;
+  size?: number;
 }
 
 interface MathSegment {
   kind: "math";
   tex: string;
+  size?: number;
 }
 
 export type RichSegment = TextSegment | MathSegment;
 
 // Break text into a list of "math" and "styled text" segments. attrs is the
-// active ?[..](k=v) attribute context (inner directives override outer ones).
+// active directive attribute context.
 // Newlines are kept as "\n" text (shapeRich uses them as paragraph breaks).
-export function parseRich(text: string, attrs: Record<string, string> = {}): RichSegment[] {
+export function parseRich(text: string, attrs: RunAttrs = {}): RichSegment[] {
   const out: RichSegment[] = [];
   // Directives first: any ?[content](k=v) chunks are parsed recursively with
   // the merged attribute context; the surrounding plain text drops through to
   // the math + markdown handling below.
   for (const part of parseInlineDirectives(text)) {
     if (part.directive) {
-      out.push(...parseRich(part.content, { ...attrs, ...part.attrs }));
+      out.push(...parseRich(part.content, mergeAttrs(attrs, part.attrs)));
       continue;
     }
     parsePlain(part.value, attrs, out);
@@ -58,10 +67,25 @@ export function parseRich(text: string, attrs: Record<string, string> = {}): Ric
   return out;
 }
 
-function parsePlain(text: string, attrs: Record<string, string>, out: RichSegment[]): void {
+// Overlay a directive's raw k=v pairs on the inherited attributes. A value
+// that does not parse keeps the inherited one; unknown keys are ignored.
+function mergeAttrs(outer: RunAttrs, raw: Record<string, string>): RunAttrs {
+  return {
+    color: raw.color ?? outer.color,
+    size: parseSize(raw.size) ?? outer.size,
+  };
+}
+
+function parseSize(value: string | undefined): number | undefined {
+  if (value === undefined || !/^(?:\d+\.?\d*|\.\d+)$/.test(value)) return undefined;
+  const size = Number(value);
+  return size > 0 ? size : undefined;
+}
+
+function parsePlain(text: string, attrs: RunAttrs, out: RichSegment[]): void {
   for (const seg of parseInlineMath(text)) {
     if (seg.math) {
-      out.push({ kind: "math", tex: seg.value });
+      out.push({ kind: "math", tex: seg.value, size: attrs.size });
       continue;
     }
     const tokens = md.parseInline(seg.value, {})[0]?.children ?? [];
@@ -83,6 +107,7 @@ function parsePlain(text: string, attrs: Record<string, string>, out: RichSegmen
         link: link > 0,
         href: link > 0 ? hrefs[hrefs.length - 1] : undefined,
         color: attrs.color,
+        size: attrs.size,
       });
     };
     for (const tk of tokens) {

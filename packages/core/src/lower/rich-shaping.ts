@@ -43,12 +43,17 @@ interface Style {
   // Explicit color from a ?[..](color=..) directive; overrides link / code /
   // default precedence at run-emit time.
   color?: string;
+  // Font size in px: a ?[..](size=..) directive's, else the element's.
+  size: number;
 }
 
 type Atom =
   | { kind: "text"; text: string; style: Style; w: number; space: boolean }
   | { kind: "break" }
-  | { kind: "math"; items: MathItem[]; w: number };
+  | { kind: "math"; items: MathItem[]; w: number; size: number };
+
+const atomSize = (a: Atom): number =>
+  a.kind === "text" ? a.style.size : a.kind === "math" ? a.size : 0;
 
 const sameStyle = (a: Style, b: Style): boolean =>
   a.bold === b.bold &&
@@ -57,7 +62,8 @@ const sameStyle = (a: Style, b: Style): boolean =>
   a.strike === b.strike &&
   a.link === b.link &&
   a.href === b.href &&
-  a.color === b.color;
+  a.color === b.color &&
+  a.size === b.size;
 
 // Pick the family for a run based on its style. Each role (code/bold/italic/
 // boldItalic) maps to a separately-registered face declared in defaults.text
@@ -89,7 +95,6 @@ function pushText(
   text: string,
   style: Style,
   baseFont: string,
-  size: number,
   ls: number,
   metrics: FontMetrics,
   rich: RichStyle,
@@ -97,7 +102,8 @@ function pushText(
   // The chosen family already encodes the variant (each face is its own
   // family), so a single-arg measure() call yields the correct width.
   const { family } = fontFor(style, baseFont, rich);
-  const measure = (s: string): number => metrics.measure(s, family, size) + ls * [...s].length;
+  const measure = (s: string): number =>
+    metrics.measure(s, family, style.size) + ls * [...s].length;
   let word = "";
   const flushWord = (): void => {
     if (word) {
@@ -144,13 +150,25 @@ function buildAtoms(
   metrics: FontMetrics,
   rich: RichStyle,
 ): Atom[] {
-  const PLAIN: Style = { bold: false, italic: false, code: false, strike: false, link: false };
   const atoms: Atom[] = [];
   for (const seg of segments) {
+    const segSize = seg.size ?? size;
     if (seg.kind === "math") {
-      const m = renderMath(seg.tex, size);
-      if (m) atoms.push({ kind: "math", items: m.items, w: m.width });
-      else pushText(atoms, seg.tex, PLAIN, baseFont, size, ls, metrics, rich); // raw text on failure
+      const m = renderMath(seg.tex, segSize);
+      if (m) {
+        atoms.push({ kind: "math", items: m.items, w: m.width, size: segSize });
+        continue;
+      }
+      // Raw text on failure.
+      const plain: Style = {
+        bold: false,
+        italic: false,
+        code: false,
+        strike: false,
+        link: false,
+        size: segSize,
+      };
+      pushText(atoms, seg.tex, plain, baseFont, ls, metrics, rich);
       continue;
     }
     pushText(
@@ -164,9 +182,9 @@ function buildAtoms(
         link: seg.link,
         href: seg.href,
         color: seg.color,
+        size: segSize,
       },
       baseFont,
-      size,
       ls,
       metrics,
       rich,
@@ -230,16 +248,21 @@ export function shapeRich(
   const { font: baseFont, size, align, lineHeight, letterSpacing } = style;
   const atoms = buildAtoms(parseRich(text), baseFont, size, letterSpacing, metrics, rich);
   const lines = wrap(atoms, maxWidth);
-  const lineBox = size * lineHeight;
-  const ascent = size * metrics.ascentRatio(baseFont);
+  const ascentRatio = metrics.ascentRatio(baseFont);
   const boxW = Number.isFinite(maxWidth) && maxWidth > 0 ? maxWidth : 0;
 
   const runs: RichRun[] = [];
   const maths: RichMathPlaced[] = [];
+  let top = 0;
 
-  lines.forEach((raw, i) => {
+  lines.forEach((raw) => {
     const line = trimTrailing(raw);
-    const baseline = i * lineBox + ascent;
+    // Runs of every size share one baseline. The line grows to fit its
+    // largest run; the element size acts as a strut, so smaller runs never
+    // shrink it and a uniform line keeps the plain size * lineHeight box.
+    const lineSize = line.reduce((max, a) => Math.max(max, atomSize(a)), size);
+    const baseline = top + lineSize * ascentRatio;
+    top += lineSize * lineHeight;
     const lw = line.reduce((s, a) => s + (a.kind === "break" ? 0 : a.w), 0);
     const ref = boxW || lw;
     let x = align === "center" ? (ref - lw) / 2 : align === "right" ? ref - lw : 0;
@@ -254,7 +277,7 @@ export function shapeRich(
         baseline,
         width: cur.w,
         font: fontFor(s, baseFont, rich),
-        size,
+        size: s.size,
         // Explicit ?[..](color=..) wins; otherwise link / code / default.
         color: s.color ?? (s.link ? rich.linkColor : s.code ? rich.monoColor : color),
         underline: s.link && rich.linkUnderline,
@@ -284,5 +307,5 @@ export function shapeRich(
     flush();
   });
 
-  return { runs, maths, height: lines.length * lineBox };
+  return { runs, maths, height: top };
 }

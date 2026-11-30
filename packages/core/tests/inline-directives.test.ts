@@ -81,4 +81,27 @@ describe("parseRich with directives", () => {
     expect(inner && inner.kind === "text" && inner.color).toBe("blue");
     expect(outer && outer.kind === "text" && outer.color).toBe("red");
   });
+
+  it("parses size as px and applies it to text and math alike", () => {
+    const segs = parseRich("?[a $x$](size=60) b");
+    expect(segs).toEqual([
+      expect.objectContaining({ kind: "text", text: "a ", size: 60 }),
+      { kind: "math", tex: "x", size: 60 },
+      expect.objectContaining({ kind: "text", text: " b", size: undefined }),
+    ]);
+  });
+
+  it("an inner size overrides; an unparsable one keeps the outer size", () => {
+    const sizeOf = (text: string, target: string) => {
+      const seg = parseRich(text).find((s) => s.kind === "text" && s.text === target);
+      return seg?.size;
+    };
+    expect(sizeOf("?[a ?[b](size=20.5) c](size=60)", "b")).toBe(20.5);
+    // Non-numeric, zero, and negative values are ignored rather than zeroing
+    // the size, so the surrounding directive's value still applies.
+    for (const bad of ["big", "0", "-5", ""]) {
+      expect(sizeOf(`?[a ?[b](size=${bad}) c](size=60)`, "b")).toBe(60);
+    }
+    expect(sizeOf("?[b](size=big)", "b")).toBeUndefined();
+  });
 });

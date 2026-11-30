@@ -106,14 +106,16 @@ slides:
         position: { left: 12%, right: 12%, top: 42% }
         size: 38
         color: ${fg}
-        # ?[content](k=v, ...) is a generic inline directive. The only attribute
-        # implemented so far is `color`; markdown still works inside the content
-        # and directives nest (inner overrides outer). Variables (${...}) expand
-        # before parsing so theme colors can be reused.
+        # ?[content](k=v, ...) is a generic inline directive. Implemented
+        # attributes are `color` and `size` (px, like an element's `size`;
+        # runs of any size share the line's baseline). Markdown and math still
+        # work inside the content and directives nest (inner overrides outer).
+        # Variables (${...}) expand before parsing so theme values can be reused.
         text: |-
           Default body color, ?[accent highlight](color=${accent}),
           ?[**warning bold**](color=#f7768e), and
           ?[outer red ?[inner blue](color=${accent}) back to red](color=#f7768e).
+          Sizes on one baseline: ?[Big](size=64), normal, ?[small $x^2$](size=24).
 
   - id: shapes
     use: standard
