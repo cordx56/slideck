@@ -31,6 +31,8 @@ export interface RichLayout {
   runs: RichRun[];
   maths: RichMathPlaced[];
   height: number;
+  // Baseline of the first line from the box top (aligns list markers).
+  firstBaseline: number;
 }
 
 interface Style {
@@ -237,6 +239,40 @@ function trimTrailing(line: Atom[]): Atom[] {
   return line.slice(0, end);
 }
 
+// Font size that sets a line's vertical metrics: its largest run, so runs of
+// every size share one baseline. A line without runs uses the element size.
+function lineSizeOf(line: Atom[], elementSize: number): number {
+  return line.length ? Math.max(...line.map(atomSize)) : elementSize;
+}
+
+// Stack lines of the given sizes (ascent / descent as ratios of the size).
+// Adjacent lines are separated by their descent and ascent plus a leading
+// scaled by the smaller of the two sizes, so a large line neither pushes a
+// small neighbour away nor gets pushed by it. With equal sizes the pitch is
+// size * lineHeight, as in plain text.
+function stackLines(
+  sizes: number[],
+  lineHeight: number,
+  ascent: number,
+  descent: number,
+): { baselines: number[]; height: number } {
+  const leading = lineHeight - ascent - descent;
+  const baselines: number[] = [];
+  let y = 0;
+  let prev: number | undefined;
+  for (const size of sizes) {
+    y +=
+      prev === undefined
+        ? size * ascent
+        : prev * descent + Math.min(prev, size) * leading + size * ascent;
+    baselines.push(y);
+    prev = size;
+  }
+  // The last line keeps its own leading below, like every line of plain text.
+  const last = prev ?? 0;
+  return { baselines, height: y + last * (descent + leading) };
+}
+
 export function shapeRich(
   text: string,
   style: TextStyle,
@@ -247,22 +283,20 @@ export function shapeRich(
 ): RichLayout {
   const { font: baseFont, size, align, lineHeight, letterSpacing } = style;
   const atoms = buildAtoms(parseRich(text), baseFont, size, letterSpacing, metrics, rich);
-  const lines = wrap(atoms, maxWidth);
-  const ascentRatio = metrics.ascentRatio(baseFont);
+  const lines = wrap(atoms, maxWidth).map(trimTrailing);
+  const { baselines, height } = stackLines(
+    lines.map((line) => lineSizeOf(line, size)),
+    lineHeight,
+    metrics.ascentRatio(baseFont),
+    metrics.descentRatio(baseFont),
+  );
   const boxW = Number.isFinite(maxWidth) && maxWidth > 0 ? maxWidth : 0;
 
   const runs: RichRun[] = [];
   const maths: RichMathPlaced[] = [];
-  let top = 0;
 
-  lines.forEach((raw) => {
-    const line = trimTrailing(raw);
-    // Runs of every size share one baseline. The line grows to fit its
-    // largest run; the element size acts as a strut, so smaller runs never
-    // shrink it and a uniform line keeps the plain size * lineHeight box.
-    const lineSize = line.reduce((max, a) => Math.max(max, atomSize(a)), size);
-    const baseline = top + lineSize * ascentRatio;
-    top += lineSize * lineHeight;
+  lines.forEach((line, i) => {
+    const baseline = baselines[i] ?? 0;
     const lw = line.reduce((s, a) => s + (a.kind === "break" ? 0 : a.w), 0);
     const ref = boxW || lw;
     let x = align === "center" ? (ref - lw) / 2 : align === "right" ? ref - lw : 0;
@@ -307,5 +341,5 @@ export function shapeRich(
     flush();
   });
 
-  return { runs, maths, height: top };
+  return { runs, maths, height, firstBaseline: baselines[0] ?? 0 };
 }

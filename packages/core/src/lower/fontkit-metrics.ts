@@ -76,4 +76,11 @@ export class FontkitMetrics implements FontMetrics {
     if (!f) return this.approx.ascentRatio();
     return f.ascent / f.unitsPerEm;
   }
+
+  descentRatio(family: string): number {
+    const f = this.fonts.get(family);
+    if (!f) return this.approx.descentRatio();
+    // fontkit reports the hhea descender as a negative offset.
+    return Math.abs(f.descent) / f.unitsPerEm;
+  }
 }

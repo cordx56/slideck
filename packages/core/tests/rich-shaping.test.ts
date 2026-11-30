@@ -3,8 +3,11 @@ import { shapeRich } from "../src/lower/rich-shaping";
 import { ApproximateMetrics } from "../src/lower/metrics";
 import type { RichStyle } from "../src/ir";
 
-// ApproximateMetrics puts the baseline at 0.8em below the top of the line.
+// ApproximateMetrics: 0.8em above the baseline, 0.2em below it. With
+// lineHeight 1.2 the leading between lines is therefore 0.2em.
 const ASCENT = 0.8;
+const DESCENT = 0.2;
+const LEADING = 0.2;
 const m = new ApproximateMetrics();
 const rich: RichStyle = {
   linkColor: "#00f",
@@ -40,17 +43,42 @@ describe("shapeRich with ?[..](size=..)", () => {
     expect(r.height).toBeCloseTo(80 * 1.2);
   });
 
-  it("smaller runs never shrink the line below the element size", () => {
+  it("a line of only small runs takes the small metrics", () => {
     const r = shape("?[tiny](size=20)");
-    expect(r.runs[0]!.baseline).toBeCloseTo(40 * ASCENT);
-    expect(r.height).toBeCloseTo(40 * 1.2);
+    expect(r.firstBaseline).toBeCloseTo(20 * ASCENT);
+    expect(r.height).toBeCloseTo(20 * 1.2);
   });
 
-  it("sizes each line independently", () => {
-    const r = shape("?[Big](size=80)\nplain");
-    // Line 2 starts below the enlarged line 1 box and keeps the plain metrics.
-    expect(r.runs[1]!.baseline).toBeCloseTo(80 * 1.2 + 40 * ASCENT);
-    expect(r.height).toBeCloseTo(80 * 1.2 + 40 * 1.2);
+  it("keeps the plain size * lineHeight pitch for uniform lines", () => {
+    const r = shape("a\n?[b](color=red)\nc");
+    expect(r.runs.map((run) => run.baseline)).toEqual([
+      expect.closeTo(40 * ASCENT),
+      expect.closeTo(40 * ASCENT + 48),
+      expect.closeTo(40 * ASCENT + 96),
+    ]);
+    expect(r.height).toBeCloseTo(3 * 48);
+  });
+
+  it("does not carry a large line's leading onto a smaller line below", () => {
+    const r = shape("?[Big](size=80)\n?[small](size=20)");
+    const [big, small] = r.runs;
+    // Big descent + small ascent + leading of the smaller size only, instead
+    // of the 80px line's full box (80 * 1.2 - 80 * ASCENT = 32px of descent
+    // plus leading).
+    expect(small!.baseline - big!.baseline).toBeCloseTo(80 * DESCENT + 20 * ASCENT + 20 * LEADING);
+    expect(r.height).toBeCloseTo(small!.baseline + 20 * (DESCENT + LEADING));
+  });
+
+  it("spaces a small line above a large one symmetrically", () => {
+    const r = shape("?[small](size=20)\n?[Big](size=80)");
+    const [small, big] = r.runs;
+    expect(big!.baseline - small!.baseline).toBeCloseTo(20 * DESCENT + 80 * ASCENT + 20 * LEADING);
+  });
+
+  it("measures a mixed line from its largest run against plain neighbours", () => {
+    const r = shape("?[Big](size=80) x\nplain");
+    const plain = r.runs.find((run) => run.text === "plain")!;
+    expect(plain.baseline).toBeCloseTo(80 * ASCENT + 80 * DESCENT + 40 * LEADING + 40 * ASCENT);
   });
 
   it("measures and wraps runs at their own size", () => {

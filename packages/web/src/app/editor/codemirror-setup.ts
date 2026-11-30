@@ -135,7 +135,8 @@ const DESCRIPTIONS: Record<string, string> = {
   font: "Font key declared in fonts:.",
   size: "Font size in px.",
   color: "Text/fill color (${var} or literal).",
-  align: "Text alignment, or auto-layout cross-axis alignment.",
+  align:
+    "Text alignment (center also centers vertically in a taller box), or auto-layout cross-axis alignment.",
   lineHeight: "Line height multiplier.",
   letterSpacing: "Letter spacing in px.",
   src: "Image path (relative to this file).",

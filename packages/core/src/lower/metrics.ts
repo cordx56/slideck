@@ -7,6 +7,8 @@ export interface FontMetrics {
   measure(text: string, font: string, size: number): number;
   // ratio by which the baseline drops from the text line box top (px = ratio * size).
   ascentRatio(font: string): number;
+  // ratio of the font's extent below the baseline (positive; px = ratio * size).
+  descentRatio(font: string): number;
 }
 
 function isCJK(code: number): boolean {
@@ -40,6 +42,10 @@ export class ApproximateMetrics implements FontMetrics {
 
   ascentRatio(): number {
     return 0.8;
+  }
+
+  descentRatio(): number {
+    return 0.2;
   }
 }
 

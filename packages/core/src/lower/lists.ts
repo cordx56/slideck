@@ -5,6 +5,7 @@ import type { LowerCtx } from "./context";
 import { applyPadding } from "./groups";
 import { listContentBox, listGutter } from "./list-geometry";
 import type { Box } from "./position";
+import { measureFirstBaseline } from "./text-style";
 import { shapeText } from "./text-shaping";
 
 type PlaceAtBox = (
@@ -46,7 +47,7 @@ export function placeList(
     // Align the marker to the item's first line.
     const itemAscent =
       p.el.type === "text"
-        ? p.el.size * ctx.metrics.ascentRatio(p.el.font)
+        ? measureFirstBaseline(p.el, p.box, ctx)
         : el.size * ctx.metrics.ascentRatio(el.font);
     const baseline = p.box.y + itemAscent;
 

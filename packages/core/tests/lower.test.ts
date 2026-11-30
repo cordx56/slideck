@@ -300,6 +300,63 @@ describe("computeAutoLayout", () => {
   });
 });
 
+describe("text vertical alignment", () => {
+  // Size 40, lineHeight 1.2 and ApproximateMetrics' 0.8 ascent: each line is
+  // 48px tall with its baseline 32px below the line top.
+  const text = (body: string, align: MirText["align"], height?: number): MirText => ({
+    type: "text",
+    position: {
+      left: pct(0),
+      top: pct(10),
+      width: pct(100),
+      ...(height === undefined ? {} : { height: pct(height) }),
+    },
+    text: body,
+    font: "body",
+    size: 40,
+    color: "#000",
+    align,
+    lineHeight: 1.2,
+    letterSpacing: 0,
+    rich: richStyle("#000"),
+  });
+  const baselines = (el: MirText): number[] => {
+    const d = deckWith([el]);
+    return lower(d.slides[0], d, ctx).primitives.flatMap((p) =>
+      p.kind === "text" ? p.runs.map((r) => r.y) : [],
+    );
+  };
+
+  it("centers center-aligned text within a taller box", () => {
+    // Box: top 100, height 500. Text block: 2 lines = 96px, so it starts
+    // (500 - 96) / 2 = 202px below the box top.
+    expect(baselines(text("a\nb", "center", 50))).toEqual([
+      expect.closeTo(100 + 202 + 32),
+      expect.closeTo(100 + 202 + 32 + 48),
+    ]);
+  });
+
+  it("centers rich text by its own measured height", () => {
+    // A 96px line from a size directive: (500 - 115.2) / 2 offset, then the
+    // 96 * 0.8 ascent of the enlarged line.
+    expect(baselines(text("?[big](size=96)", "center", 50))).toEqual([
+      expect.closeTo(100 + (500 - 96 * 1.2) / 2 + 96 * 0.8),
+    ]);
+  });
+
+  it("keeps other alignments at the top of the box", () => {
+    expect(baselines(text("a", "left", 50))).toEqual([expect.closeTo(100 + 32)]);
+    expect(baselines(text("a", "right", 50))).toEqual([expect.closeTo(100 + 32)]);
+  });
+
+  it("does not move centered text whose box is sized to the text", () => {
+    expect(baselines(text("a\nb", "center"))).toEqual([
+      expect.closeTo(100 + 32),
+      expect.closeTo(100 + 32 + 48),
+    ]);
+  });
+});
+
 describe("lower lists (ul/ol)", () => {
   const textItem = (t: string): MirText => ({
     type: "text",
@@ -369,6 +426,20 @@ describe("lower lists (ul/ol)", () => {
     }
   });
 
+  it("markers sit on the item's first baseline when a size directive moves it", () => {
+    // Both a smaller and a larger first line shift the baseline away from
+    // the plain size * ascent the marker used to assume.
+    for (const text of ["?[small](size=20)", "?[Big](size=80) rest"]) {
+      const d = deckWith([{ ...list("ol"), items: [textItem(text)] }]);
+      const runs = lower(d.slides[0], d, ctx).primitives.flatMap((p) =>
+        p.kind === "text" ? p.runs : [],
+      );
+      const marker = runs.find((r) => r.text === "1.");
+      const first = runs.find((r) => r.text !== "1.");
+      expect(marker?.y).toBeCloseTo(first!.y);
+    }
+  });
+
   it("a group item is measured so following items do not overlap", () => {
     const group: MirGroup = {
       type: "group",
@@ -430,7 +501,7 @@ describe("lower rich text indent", () => {
       {
         type: "text",
         position: { left: pct(0), top: pct(0), width: pct(100) },
-        text: "`fn main() {`\n`    println!(\"hi\")`\n`}`",
+        text: '`fn main() {`\n`    println!("hi")`\n`}`',
         font: "body",
         size: 30,
         color: "#000",
